@@ -1,0 +1,28 @@
+# Build
+/bin/
+/build/
+/dist/
+
+# Coverage
+/coverage/
+build/coverage/
+*.out
+coverage.xml
+cobertura.xml
+
+# IDE
+.idea/
+*.swp
+*.swo
+
+# Cursor / AI tooling
+.cursor/
+.cursorrules
+AGENTS.md
+
+# Env
+.env
+.env.local
+
+# OS
+.DS_Store

@@ -1,0 +1,299 @@
+{
+  "info": {
+    "_postman_id": "b1c2d3e4-f5a6-7890-bulk-mbm000001",
+    "name": "M-Bulk-Manager Go",
+    "description": "HTTP REST API for m-bulk-manager-go (bulk process orchestration).\n\n**Local defaults:** `baseUrl` = http://localhost:8012\n\n**Content-Type:** POST/PUT bulk routes use `application/x-www-form-urlencoded` (WFA BulkProducer parity).\n\n**Typical flow:** Create → PUT status=processing → worker consumes bulk.tmp-{key} → inform via RabbitMQ bulk.process.\n\n**Docs:**\n- Swagger UI: GET {{baseUrl}}/api/documentation\n- OpenAPI: GET {{baseUrl}}/docs/openapi.yaml\n\nImport environment: `api/postman/local.postman_environment.json`",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8012", "type": "string" },
+    { "key": "bulkProcessKey", "value": "demo-bulk-key-001", "type": "string" },
+    { "key": "svc", "value": "wfa", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Meta",
+      "item": [
+        {
+          "name": "Root",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/"
+          }
+        },
+        {
+          "name": "Hostname",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/hostname"
+          }
+        },
+        {
+          "name": "Version",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/version"
+          }
+        },
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health/"
+          }
+        },
+        {
+          "name": "OpenAPI YAML",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/docs/openapi.yaml"
+          }
+        },
+        {
+          "name": "Swagger UI",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/documentation",
+            "description": "Open in browser for interactive docs."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bulk processes",
+      "item": [
+        {
+          "name": "List bulk processes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/bulkProcesses?page=1&per_page=15",
+              "host": ["{{baseUrl}}"],
+              "path": ["v1", "bulkProcesses"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "per_page", "value": "15" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create bulk process",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  var body = pm.response.json();",
+                  "  if (body.key) {",
+                  "    pm.collectionVariables.set('bulkProcessKey', body.key);",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "key", "value": "{{bulkProcessKey}}", "type": "text" },
+                { "key": "items", "value": "2", "type": "text" },
+                { "key": "svc", "value": "{{svc}}", "type": "text" },
+                { "key": "status", "value": "created", "type": "text" },
+                { "key": "chunk_size", "value": "1", "type": "text" },
+                { "key": "name", "value": "postman-demo", "type": "text" }
+              ]
+            },
+            "url": "{{baseUrl}}/v1/bulkProcesses"
+          }
+        },
+        {
+          "name": "Create bulk process (validation — missing key)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "items", "value": "1", "type": "text" },
+                { "key": "svc", "value": "{{svc}}", "type": "text" }
+              ]
+            },
+            "url": "{{baseUrl}}/v1/bulkProcesses",
+            "description": "Expect HTTP 422."
+          }
+        },
+        {
+          "name": "Get bulk process",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/bulkProcesses/{{bulkProcessKey}}"
+          }
+        },
+        {
+          "name": "Start processing",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "status", "value": "processing", "type": "text" }
+              ]
+            },
+            "url": "{{baseUrl}}/v1/bulkProcesses/{{bulkProcessKey}}",
+            "description": "Worker pool picks up bulk.tmp-{key} after this."
+          }
+        },
+        {
+          "name": "List process errors",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/bulkProcesses/{{bulkProcessKey}}/errors"
+          }
+        },
+        {
+          "name": "Delete bulk process",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/v1/bulkProcesses/{{bulkProcessKey}}",
+            "description": "Expect HTTP 204."
+          }
+        },
+        {
+          "name": "Get bulk process (not found)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/bulkProcesses/does-not-exist",
+            "description": "Expect HTTP 404."
+          }
+        }
+      ]
+    },
+    {
+      "name": "PHP parity (JSON body)",
+      "description": "Matches m-async-process-manager Swagger (v1.json). Works on Go API and PHP manager when `baseUrl` points at the right host.",
+      "item": [
+        {
+          "name": "Create bulk process (JSON — PHP spec)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  var body = pm.response.json();",
+                  "  if (body.key) pm.collectionVariables.set('bulkProcessKey', body.key);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"{{bulkProcessKey}}\",\n  \"status\": \"created\",\n  \"chunk_size\": 1,\n  \"svc\": \"{{svc}}\",\n  \"items\": 2,\n  \"name\": \"postman-php-parity\",\n  \"tags\": [\"alpha\", \"beta\"],\n  \"process_notifications\": [\n    { \"type\": \"uri\", \"value\": \"prova/esempio/uri1\" },\n    { \"type\": \"role\", \"value\": \"ADMIN_SUPER_UUU\" }\n  ],\n  \"process_user_notifications\": [21, 24]\n}"
+            },
+            "url": "{{baseUrl}}/v1/bulkProcesses"
+          }
+        },
+        {
+          "name": "Create bulk process (JSON — user_id objects)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"php-json-users-{{$timestamp}}\",\n  \"status\": \"created\",\n  \"items\": 1,\n  \"svc\": \"{{svc}}\",\n  \"process_user_notifications\": [{\"user_id\": 21}, {\"user_id\": 24}]\n}"
+            },
+            "url": "{{baseUrl}}/v1/bulkProcesses",
+            "description": "PHP Swagger shape for process_user_notifications."
+          }
+        },
+        {
+          "name": "List bulk processes (nested fields)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/bulkProcesses?page=1&per_page=15",
+            "description": "Response includes process_notifications, process_notification_users, tags (PHP parity)."
+          }
+        },
+        {
+          "name": "Get bulk process (nested fields)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/bulkProcesses/{{bulkProcessKey}}"
+          }
+        },
+        {
+          "name": "Update status (JSON)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"processing\"\n}"
+            },
+            "url": "{{baseUrl}}/v1/bulkProcesses/{{bulkProcessKey}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Phase 2 (501 in Go v1)",
+      "item": [
+        {
+          "name": "List schedulables",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/schedulables",
+            "description": "Expect HTTP 501."
+          }
+        },
+        {
+          "name": "List cronjobs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v1/cronjobs",
+            "description": "Expect HTTP 501."
+          }
+        }
+      ]
+    }
+  ]
+}

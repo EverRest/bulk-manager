@@ -1,0 +1,63 @@
+image:
+  repository: registry.example.com/m-bulk-manager-go
+  tag: dev
+  pullPolicy: IfNotPresent
+
+api:
+  replicas: 1
+  httpPort: 8012
+  resources: {}
+
+worker:
+  replicas: 2
+  resources: {}
+  keyConcurrency: 4
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    # targetMemoryUtilizationPercentage: 80
+    # For queue-depth scaling, add custom/external metrics via Prometheus adapter:
+    # metric: bulk_tmp_messages_unacked
+
+env:
+  appEnv: production
+  logLevel: info
+
+mysql:
+  host: mysql
+  port: 3306
+  database: bulk
+
+redis:
+  host: redis
+  port: 6379
+
+rabbitmq:
+  host: rabbitmq
+  port: 5672
+  vhost: /
+  user: bulk
+  informQueue: bulk.process
+  informExchange: bulk.process.topic
+  tmpQueue: bulk.tmp
+  tmpExchange: bulk.tmp.topic
+
+lease:
+  ttlSeconds: 300
+  renewIntervalSeconds: 60
+  keyPrefix: "bulk:lease:"
+
+serviceUrls:
+  wfa: ""
+
+secrets:
+  dbPassword: ""
+  rabbitmqPassword: ""
+  bulkProcessSecret: ""
+  liveNotificationUrl: ""
+
+probes:
+  livenessPath: /health/
+  readinessPath: /health/

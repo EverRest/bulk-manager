@@ -1,0 +1,765 @@
+openapi: 3.0.3
+info:
+  title: M-Bulk-Manager Go — Bulk Process API
+  description: |
+    Bulk / async process orchestration service (Go rewrite of m-async-process-manager + m-async-process-runner).
+
+    - PHP manager: [m-async-process-manager](m-async-process-manager)
+    - Go docs: [api-go.md](../docs/api-go.md) · [parity-report.md](../docs/parity-report.md)
+
+    **Go v1 notes:**
+
+    - POST/PUT bulk bodies use `application/x-www-form-urlencoded` (WFA `BulkProducer` parity).
+    - No K8s Pod create/delete on status changes (ADR 001 — worker pool consumes `bulk.tmp-{key}`).
+    - Inform consumer runs inside `cmd/api` (RabbitMQ `bulk.process`), not exposed as HTTP.
+    - `/v1/schedulables` and `/v1/cronjobs` return **501 Not Implemented** (Phase 2).
+  contact:
+    name: WIZ Team
+    url: https://example.com
+    email: info@example.com
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8012
+    description: Local development (default HTTP_ADDR)
+  - url: /
+    description: Relative to deployed host
+
+tags:
+  - name: Base endpoints
+  - name: Health check
+  - name: Documentation
+  - name: BulkProcess
+  - name: Phase 2 — Schedulables
+  - name: Phase 2 — Schedulable endpoints
+  - name: Phase 2 — Cronjobs
+
+paths:
+  /:
+    get:
+      tags: [Base endpoints]
+      summary: Root
+      operationId: getRoot
+      responses:
+        "200":
+          description: Plain text service identity
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "Hi, i am m-bulk-manager-go microservice. VERSION=dev"
+
+  /hostname:
+    get:
+      tags: [Base endpoints]
+      summary: Hostname
+      operationId: getHostname
+      responses:
+        "200":
+          description: Container or host name
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /version:
+    get:
+      tags: [Base endpoints]
+      summary: Application version
+      operationId: getVersion
+      responses:
+        "200":
+          description: Version string
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: VERSION=dev
+
+  /health/:
+    get:
+      tags: [Health check]
+      summary: Health check
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /docs/openapi.yaml:
+    get:
+      tags: [Documentation]
+      summary: OpenAPI specification (YAML)
+      operationId: getOpenAPISpec
+      responses:
+        "200":
+          description: OpenAPI 3 YAML document
+          content:
+            application/yaml:
+              schema:
+                type: string
+
+  /api/documentation:
+    get:
+      tags: [Documentation]
+      summary: Swagger UI
+      operationId: getSwaggerUI
+      description: Interactive API browser (loads `/docs/openapi.yaml`).
+      responses:
+        "200":
+          description: Swagger UI HTML page
+          content:
+            text/html:
+              schema:
+                type: string
+
+  /v1/bulkProcesses:
+    get:
+      tags: [BulkProcess]
+      summary: List bulk processes
+      operationId: listBulkProcesses
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+        - name: name
+          in: query
+          schema:
+            type: string
+          description: Exact name filter
+        - name: svc
+          in: query
+          schema:
+            type: string
+          description: Target service acronym (e.g. wfa)
+        - name: client_id
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: event_id
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: tags
+          in: query
+          schema:
+            type: string
+          description: Comma-separated tags (any match)
+        - name: fields
+          in: query
+          schema:
+            type: string
+          description: PHP field projection (comma-separated). Not implemented in Go v1 — ignored if sent.
+      responses:
+        "200":
+          description: Paginated list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedBulkProcesses"
+    post:
+      tags: [BulkProcess]
+      summary: Create bulk process
+      operationId: createBulkProcess
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/BulkProcessForm"
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkProcessJSON"
+            description: PHP Swagger / Postman parity (also accepted by Go API)
+      responses:
+        "200":
+          description: Created process
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkProcess"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /v1/bulkProcesses/{key}:
+    parameters:
+      - $ref: "#/components/parameters/BulkProcessKey"
+    get:
+      tags: [BulkProcess]
+      summary: Get bulk process
+      operationId: getBulkProcess
+      responses:
+        "200":
+          description: Process details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkProcess"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [BulkProcess]
+      summary: Update bulk process
+      operationId: updateBulkProcess
+      description: |
+        Partial update — only sent form fields are applied.
+        Transition to `processing` from `created`/`paused` persists status; worker pool picks up the tmp queue.
+        Transition to `processing` with unfinished parent returns **400**.
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/BulkProcessForm"
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkProcessJSON"
+      responses:
+        "200":
+          description: Updated process
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkProcess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [BulkProcess]
+      summary: Delete bulk process
+      operationId: deleteBulkProcess
+      description: Deletes process, children, tags, notifications; removes tmp RabbitMQ bindings.
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/bulkProcesses/{key}/errors:
+    parameters:
+      - $ref: "#/components/parameters/BulkProcessKey"
+    get:
+      tags: [BulkProcess]
+      summary: List process errors
+      operationId: listBulkProcessErrors
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PerPage"
+      responses:
+        "200":
+          description: Paginated errors/skipped logs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedBulkProcessErrors"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/schedulables:
+    get:
+      tags: [Phase 2 — Schedulables]
+      summary: List schedulable services (Phase 2)
+      operationId: listSchedulables
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    post:
+      tags: [Phase 2 — Schedulables]
+      summary: Create schedulable service (Phase 2)
+      operationId: createSchedulable
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+
+  /v1/schedulables/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Phase 2 — Schedulables]
+      summary: Get schedulable service (Phase 2)
+      operationId: getSchedulable
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    put:
+      tags: [Phase 2 — Schedulables]
+      summary: Replace schedulable service (Phase 2)
+      operationId: putSchedulable
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    patch:
+      tags: [Phase 2 — Schedulables]
+      summary: Patch schedulable service (Phase 2)
+      operationId: patchSchedulable
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    delete:
+      tags: [Phase 2 — Schedulables]
+      summary: Delete schedulable service (Phase 2)
+      operationId: deleteSchedulable
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+
+  /v1/schedulables/{schedulableServiceId}/endpoints:
+    parameters:
+      - $ref: "#/components/parameters/SchedulableServiceId"
+    get:
+      tags: [Phase 2 — Schedulable endpoints]
+      summary: List endpoints (Phase 2)
+      operationId: listSchedulableEndpoints
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    post:
+      tags: [Phase 2 — Schedulable endpoints]
+      summary: Create endpoint (Phase 2)
+      operationId: createSchedulableEndpoint
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+
+  /v1/schedulables/{schedulableServiceId}/endpoints/{id}:
+    parameters:
+      - $ref: "#/components/parameters/SchedulableServiceId"
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Phase 2 — Schedulable endpoints]
+      summary: Get endpoint (Phase 2)
+      operationId: getSchedulableEndpoint
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    put:
+      tags: [Phase 2 — Schedulable endpoints]
+      summary: Replace endpoint (Phase 2)
+      operationId: putSchedulableEndpoint
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    patch:
+      tags: [Phase 2 — Schedulable endpoints]
+      summary: Patch endpoint (Phase 2)
+      operationId: patchSchedulableEndpoint
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    delete:
+      tags: [Phase 2 — Schedulable endpoints]
+      summary: Delete endpoint (Phase 2)
+      operationId: deleteSchedulableEndpoint
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+
+  /v1/cronjobs:
+    get:
+      tags: [Phase 2 — Cronjobs]
+      summary: List cronjobs (Phase 2)
+      operationId: listCronjobs
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    post:
+      tags: [Phase 2 — Cronjobs]
+      summary: Create cronjob (Phase 2)
+      operationId: createCronjob
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+
+  /v1/cronjobs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Phase 2 — Cronjobs]
+      summary: Get cronjob (Phase 2)
+      operationId: getCronjob
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    put:
+      tags: [Phase 2 — Cronjobs]
+      summary: Replace cronjob (Phase 2)
+      operationId: putCronjob
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    patch:
+      tags: [Phase 2 — Cronjobs]
+      summary: Patch cronjob (Phase 2)
+      operationId: patchCronjob
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+    delete:
+      tags: [Phase 2 — Cronjobs]
+      summary: Delete cronjob (Phase 2)
+      operationId: deleteCronjob
+      responses:
+        "501":
+          $ref: "#/components/responses/NotImplemented"
+
+components:
+  parameters:
+    BulkProcessKey:
+      name: key
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Bulk process primary key (MD5-like hash from WFA producer)
+    SchedulableServiceId:
+      name: schedulableServiceId
+      in: path
+      required: true
+      schema:
+        type: string
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PerPage:
+      name: per_page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 15
+
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+
+    ErrorEnvelope:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties: true
+
+    BulkProcess:
+      type: object
+      required:
+        - key
+        - status
+        - chunk_size
+        - items
+        - processed
+        - failed
+        - busy
+        - created_at
+        - updated_at
+        - process_notifications
+        - process_notification_users
+        - tags
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+          maxLength: 45
+        status:
+          type: string
+          enum: [created, processing, paused, finished, failed, killed]
+        chunk_size:
+          type: integer
+        svc:
+          type: string
+        client_id:
+          type: integer
+          format: int64
+        event_id:
+          type: integer
+          format: int64
+        items:
+          type: integer
+          format: int64
+        processed:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+        busy:
+          type: boolean
+        user_id:
+          type: integer
+          format: int64
+        user_name:
+          type: string
+        user_email:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        process_notifications:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcessNotification"
+        process_notification_users:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: User IDs (PHP ProcessNotificationUsersResource)
+        tags:
+          type: array
+          items:
+            type: string
+          description: Tag names (PHP ProcessTags)
+
+    ProcessNotification:
+      type: object
+      required: [type, value]
+      properties:
+        type:
+          type: string
+          enum: [uri, resource, role]
+          description: Notification target type
+        value:
+          type: string
+
+    BulkProcessForm:
+      type: object
+      properties:
+        key:
+          type: string
+          description: Required on create
+        items:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [created, processing, paused, finished, failed, killed]
+        chunk_size:
+          type: integer
+        svc:
+          type: string
+          description: Target service acronym for chunk HTTP (e.g. wfa)
+        bulk_process_key:
+          type: string
+          description: Parent process key for child pipeline
+        name:
+          type: string
+          maxLength: 45
+        user_id:
+          type: integer
+          format: int64
+        user_email:
+          type: string
+        user_name:
+          type: string
+        client_id:
+          type: integer
+          format: int64
+        event_id:
+          type: integer
+          format: int64
+        tags:
+          type: array
+          items:
+            type: string
+          description: Repeatable form field
+        process_user_notifications:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Repeatable form field
+
+    BulkProcessJSON:
+      type: object
+      description: PHP Swagger request shape (m-async-process-manager v1.json). Go API accepts this on POST/PUT.
+      properties:
+        key:
+          type: string
+        action:
+          type: string
+          description: Present in PHP spec only — ignored by Go
+        items:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [created, processing, paused, finished, failed, killed]
+        chunk_size:
+          type: integer
+        svc:
+          type: string
+        bulk_process_key:
+          type: string
+        name:
+          type: string
+        user_id:
+          type: integer
+          format: int64
+        user_email:
+          type: string
+        user_name:
+          type: string
+        client_id:
+          type: integer
+          format: int64
+        event_id:
+          type: integer
+          format: int64
+        tags:
+          type: array
+          items:
+            type: string
+        process_notifications:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcessNotification"
+        process_user_notifications:
+          oneOf:
+            - type: array
+              items:
+                type: integer
+                format: int64
+            - type: array
+              items:
+                type: object
+                required: [user_id]
+                properties:
+                  user_id:
+                    type: integer
+                    format: int64
+
+    PaginatedBulkProcesses:
+      type: object
+      properties:
+        current_page:
+          type: integer
+        last_page:
+          type: integer
+        path:
+          type: string
+        from:
+          type: integer
+          nullable: true
+        to:
+          type: integer
+          nullable: true
+        per_page:
+          type: integer
+        total:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/BulkProcess"
+
+    BulkProcessError:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        payload:
+          type: string
+        status:
+          type: string
+          enum: [skipped, failed]
+        message:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    PaginatedBulkProcessErrors:
+      type: object
+      properties:
+        current_page:
+          type: integer
+        last_page:
+          type: integer
+        path:
+          type: string
+        from:
+          type: integer
+          nullable: true
+        to:
+          type: integer
+          nullable: true
+        per_page:
+          type: integer
+        total:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/BulkProcessError"
+
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            message: not found
+            errors: {}
+    BadRequest:
+      description: Invalid transition or business rule violation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ValidationError:
+      description: Validation error (e.g. missing key on create)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            message: The key field is required.
+            errors: {}
+    NotImplemented:
+      description: Phase 2 — not implemented in Go v1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            message: not implemented in Go v1 (phase 2)
+            errors: {}

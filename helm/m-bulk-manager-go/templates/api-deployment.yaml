@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mbm.fullname" . }}-api
+  labels:
+    {{- include "mbm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        {{- include "mbm.labels" . | nindent 8 }}
+        app.kubernetes.io/component: api
+    spec:
+      containers:
+        - name: api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/local/bin/m-bulk-manager-api"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.api.httpPort }}
+          env:
+            - name: APP_ENV
+              value: {{ .Values.env.appEnv | quote }}
+            - name: LOG_LEVEL
+              value: {{ .Values.env.logLevel | quote }}
+            - name: HTTP_ADDR
+              value: ":{{ .Values.api.httpPort }}"
+            - name: DB_HOST
+              value: {{ .Values.mysql.host | quote }}
+            - name: DB_PORT
+              value: {{ .Values.mysql.port | quote }}
+            - name: DB_DATABASE
+              value: {{ .Values.mysql.database | quote }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mbm.fullname" . }}-secrets
+                  key: db-password
+            - name: REDIS_HOST
+              value: {{ .Values.redis.host | quote }}
+            - name: REDIS_PORT
+              value: {{ .Values.redis.port | quote }}
+            - name: RABBITMQ_HOST
+              value: {{ .Values.rabbitmq.host | quote }}
+            - name: RABBITMQ_PORT
+              value: {{ .Values.rabbitmq.port | quote }}
+            - name: RABBITMQ_VHOST
+              value: {{ .Values.rabbitmq.vhost | quote }}
+            - name: RABBITMQ_USER
+              value: {{ .Values.rabbitmq.user | quote }}
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mbm.fullname" . }}-secrets
+                  key: rabbitmq-password
+            - name: RABBITMQ_QUEUE
+              value: {{ .Values.rabbitmq.informQueue | quote }}
+            - name: RABBITMQ_EXCHANGE
+              value: {{ .Values.rabbitmq.informExchange | quote }}
+            - name: RABBITMQ_BULKTMP_QUEUE
+              value: {{ .Values.rabbitmq.tmpQueue | quote }}
+            - name: RABBITMQ_BULKTMP_EXCHANGE
+              value: {{ .Values.rabbitmq.tmpExchange | quote }}
+            - name: BULK_PROCESS_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mbm.fullname" . }}-secrets
+                  key: bulk-process-secret
+            - name: LIVE_NOTIFICATION_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mbm.fullname" . }}-secrets
+                  key: live-notification-url
+                  optional: true
+            {{- if .Values.serviceUrls.wfa }}
+            - name: SERVICE_WFA_URL
+              value: {{ .Values.serviceUrls.wfa | quote }}
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.livenessPath }}
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readinessPath }}
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}

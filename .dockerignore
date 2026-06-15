@@ -1,0 +1,14 @@
+.git
+.idea
+bin
+build
+*.md
+docs
+docker-compose.yml
+.env
+.env.*
+!.env.example
+Makefile
+scripts
+test/e2e
+helm

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: m-bulk-manager-go
+description: Bulk process manager API and worker pool (Go rewrite)
+type: application
+version: 0.1.0
+appVersion: "dev"
